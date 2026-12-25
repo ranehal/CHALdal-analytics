@@ -255,12 +255,12 @@ function getHistory(pid) { return State.priceHistory[String(pid)] || []; }
 
 function isAtAllTimeLow(p) {
   const h = getHistory(p.id);
-  if (h.length < 2) return false;
-  const prices = h.map(x => x.p);
+  if (h.length < 2 || p.inStock === false) return false;
+  const prices = h.map(x => x.p).filter(x => x > 0);
   const min = Math.min(...prices);
   const max = Math.max(...prices);
-  if (min === max) return false; // price never changed
-  return h[h.length - 1].p <= min;
+  if (max < min * 1.03 || max - min < 1) return false; // the price never really changed
+  return h[h.length - 1].p <= min * 1.005;
 }
 
 function getPriceChange(pid) {
