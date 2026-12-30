@@ -38,6 +38,7 @@ const DATA_FILES = [
   ['data/banners.json',       'banners'],
   ['data/init_meta.json',     'initMeta'],
   ['data/daily_deals.json',   'dailyDeals'],
+  ['data/pictures.json',      'pictures'],
 ];
 
 async function loadAll() {
@@ -46,6 +47,8 @@ async function loadAll() {
     if (results[i].status === 'fulfilled') State[key] = results[i].value;
     else console.warn('Could not load', DATA_FILES[i][0]);
   });
+  // Chaldal's photo server is gone: show the same product's photo from another shop where we know one
+  for (const [id, url] of Object.entries(State.pictures || {})) if (State.products && State.products[id]) State.products[id].imageUrl = url;
 }
 
 // ── App bootstrap ───────────────────────────────────────────────
@@ -92,6 +95,10 @@ const App = {
   },
 
   openProduct(pid) {
+    if (window.GodKit) {
+      const ids = State.viewIds || [];
+      return GodKit.open(pid, ids.includes(String(pid)) ? ids : null);
+    }
     State.activeProductId = pid;
     State.activePeriod = '30d';
     renderModal(pid);
@@ -233,9 +240,11 @@ const DEFAULT_EMOJI = '📦';
 
 function renderHomeGroups() {
   const groups = State.initMeta?.homeGroups || {};
-  const all = [...new Set(Object.values(groups).flat())];
+  let all = [...new Set(Object.values(groups).flat())];
   const map = catMap();
   const catProds = State.catProducts || {};
+  // Chaldal's own home groups come from an API that is often down: fall back to the largest top-level categories
+  if (!all.length) all = (State.categories || []).filter(c => !c.ParentCategoryId && (catProds[c.Id] || []).length).sort((a, b) => catProds[b.Id].length - catProds[a.Id].length).map(c => c.Id);
   const grid = document.getElementById('group-grid');
   if (!all.length) { grid.innerHTML = '<p style="color:var(--text3)">No categories loaded</p>'; return; }
   grid.innerHTML = all.slice(0, 20).map(id => {
@@ -366,7 +375,10 @@ function renderHeroPriceCard() {
 // ── Freshness ───────────────────────────────────────────────────
 function renderFreshnessIndicator() {
   const date = State.initMeta?.lastUpdated || State.categories?.[0]?.scraped || 'Unknown';
-  document.getElementById('freshness-text').textContent = `Updated ${date}`;
+  // The day of the newest price, not of the last attempt: the shop has been unreachable since the end of November
+  let newest = '';
+  for (const h of Object.values(State.priceHistory || {})) { const d = h.length ? String(h[h.length - 1].d).slice(0, 10) : ''; if (d > newest) newest = d; }
+  document.getElementById('freshness-text').textContent = `Prices of ${newest || date}`;
 }
 
 function renderWatchlistCount() {
@@ -385,6 +397,8 @@ function getProductsForView() {
     ids = Object.keys(State.products);
   }
   let prods = ids.map(id => State.products[String(id)]).filter(Boolean);
+
+  if (window.GodKit) prods = prods.filter(p => !GodKit.hidden(p.imageUrl));
 
   // Apply search
   if (State.searchQuery) {
@@ -433,6 +447,8 @@ App.toggleFilter = (id) => {
   renderFilterChips();
   renderProductsView();
 };
+
+document.addEventListener('godkit:pictures', () => { if (Object.keys(State.products || {}).length && document.getElementById('products-grid')) renderProductsView(); });
 
 function renderProductsView() {
   const catMap2 = catMap();
